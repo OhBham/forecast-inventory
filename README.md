@@ -9,6 +9,16 @@ plates, console panels, copper bus bars, grounding straps, heat sinks),
 forecasts demand three months out, and turns the forecast into a reorder
 list with quantities, suppliers, and lead times.
 
+## Live demo
+
+Try it here: https://ohbham.github.io/forecast-inventory/
+
+The demo runs entirely in your browser with sample data. Nothing is uploaded anywhere.
+
+## Why I built this
+
+I work as a Customer Success Manager at Amazon Vendor Services, managing 20 vendor accounts and an $850M+ portfolio, and I am also building a one-person sheet-metal manufacturing venture with cutting outsourced through SendCutSend while I work toward my own plasma table. In a shop like that, forecasting and reorder timing are the difference between a stocked shop and a stalled job. I built ShopStock to give myself one view of what to order and when, so a job never waits on stock and cash never sits in sheet nobody is ordering.
+
 ## Who it is for
 
 A one-person fabrication shop that buys material in sheets, cuts parts to
@@ -30,6 +40,10 @@ Your data is stored in the browser's localStorage, so it persists between
 visits on the same machine. Use **Export JSON** to back it up or move it to
 another machine, and **Import JSON** to restore it. **Reset demo data**
 restores the seeded example inventory.
+
+## Screenshots
+
+Screenshots are coming once the live demo is up.
 
 ## Features
 

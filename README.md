@@ -43,7 +43,7 @@ restores the seeded example inventory.
 
 ## Screenshots
 
-Screenshots are coming once the live demo is up.
+![ShopStock dashboard](screenshots/shopstock-dashboard.png)
 
 ## Features
 

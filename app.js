@@ -337,6 +337,11 @@ function renderInventory() {
     if (materials.indexOf(s.material) === -1) materials.push(s.material);
     if (categories.indexOf(s.category) === -1) categories.push(s.category);
   });
+  /* A filter can go stale when the last SKU of that material/category is
+     deleted: the select would show "All" while the state still filters,
+     leaving an empty table with no explanation. Reset it instead. */
+  if (state.materialFilter !== 'all' && materials.indexOf(state.materialFilter) === -1) state.materialFilter = 'all';
+  if (state.categoryFilter !== 'all' && categories.indexOf(state.categoryFilter) === -1) state.categoryFilter = 'all';
   fillSelect(matSel, 'All materials', materials, state.materialFilter);
   fillSelect(catSel, 'All categories', categories, state.categoryFilter);
 
@@ -364,7 +369,11 @@ function fillSelect(sel, allLabel, options, current) {
     options.map(function (o) {
       return '<option value="' + esc(o) + '"' + (o === current ? ' selected' : '') + '>' + esc(o) + '</option>';
     }).join('');
-  if (sel.innerHTML !== html) sel.innerHTML = html;
+  /* Only touch the DOM when the options actually changed. Reassigning
+     innerHTML on every render resets an open dropdown (the browser
+     serialises `selected` as `selected=""`, so a naive string compare
+     never matches) and steals focus while the user is filtering. */
+  if (sel._fillHtml !== html) { sel._fillHtml = html; sel.innerHTML = html; }
 }
 
 /* ---------------- Forecasting ---------------- */
@@ -374,14 +383,26 @@ function getForecastSku() {
 }
 
 function renderForecast() {
+  var sku = getForecastSku();
+  if (!sku) {
+    /* Empty inventory: clear every piece of the previous SKU's output so
+       nothing stale stays on screen. */
+    $('forecastSku').innerHTML = '';
+    $('forecastTitle').textContent = 'No items yet — add an SKU first.';
+    $('forecastTable').querySelector('tbody').innerHTML = '';
+    $('forecastTotal').textContent = '';
+    $('reorderBox').innerHTML = '';
+    var emptyCanvas = $('forecastChart');
+    var emptyCtx = emptyCanvas.getContext('2d');
+    emptyCtx.clearRect(0, 0, emptyCanvas.width || 600, emptyCanvas.height || 280);
+    return;
+  }
+  state.forecastSkuId = sku.id; /* keep state in sync if the selected SKU vanished */
   var sel = $('forecastSku');
   sel.innerHTML = db.skus.map(function (s) {
     return '<option value="' + s.id + '"' + (s.id === state.forecastSkuId ? ' selected' : '') + '>' +
       esc(s.sku) + ' — ' + esc(s.name) + '</option>';
   }).join('');
-
-  var sku = getForecastSku();
-  if (!sku) { $('forecastTitle').textContent = 'No items yet — add an SKU first.'; return; }
 
   var f = forecastSeries(sku.demand, state.method, state.alpha);
   var total = f.reduce(function (a, b) { return a + b; }, 0);
@@ -512,13 +533,24 @@ function closeModal() {
   $('modalBox').innerHTML = '';
 }
 
+/* Keep the SKU's current value in the list even when it is not one of the
+   standard options (deleted supplier, custom material/category). Otherwise
+   the select silently falls back to the first option and saving the form
+   overwrites the value the user never touched. */
+function optionsWithCurrent(list, current) {
+  var opts = list.slice();
+  if (current && opts.indexOf(current) === -1) opts.push(current);
+  return opts;
+}
+
 function skuFormHtml(sku) {
   var isNew = !sku;
   var s = sku || { sku: '', name: '', material: 'Aluminum 5052-H32', category: 'Sheet', onHand: 0, reorderPoint: 0, unitCost: 0, supplier: db.suppliers[0] ? db.suppliers[0].name : '', leadTimeDays: 3, demand: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0] };
-  var materials = ['Aluminum 5052-H32', 'Aluminum 6061-T6', 'Mild Steel A36', 'Stainless 304', 'Copper C110', 'Brass C260'];
-  var categories = ['Sheet', 'Plate', 'Bracket', 'Panel', 'Bus Bar', 'Strap', 'Heat Sink'];
-  var supOpts = db.suppliers.map(function (p) {
-    return '<option' + (p.name === s.supplier ? ' selected' : '') + '>' + esc(p.name) + '</option>';
+  var materials = optionsWithCurrent(['Aluminum 5052-H32', 'Aluminum 6061-T6', 'Mild Steel A36', 'Stainless 304', 'Copper C110', 'Brass C260'], s.material);
+  var categories = optionsWithCurrent(['Sheet', 'Plate', 'Bracket', 'Panel', 'Bus Bar', 'Strap', 'Heat Sink'], s.category);
+  var supNames = optionsWithCurrent(db.suppliers.map(function (p) { return p.name; }), s.supplier);
+  var supOpts = supNames.map(function (name) {
+    return '<option' + (name === s.supplier ? ' selected' : '') + '>' + esc(name) + '</option>';
   }).join('');
   return '<h2>' + (isNew ? 'Add SKU' : 'Edit SKU — ' + esc(s.sku)) + '</h2>' +
     '<form id="skuForm"><div class="form-grid">' +
@@ -669,17 +701,41 @@ function exportJson() {
   download('shopstock-data.json', JSON.stringify(db, null, 2), 'application/json;charset=utf-8');
 }
 
+function isFiniteNumber(x) { return typeof x === 'number' && isFinite(x); }
+
+/* Strict shape check for imports: a file missing numeric fields (or with
+   non-numeric ones) would otherwise render as $NaN and crash CSV export
+   on .toFixed(). Reject it with the friendly error instead. */
+function validImport(parsed) {
+  if (!parsed || !Array.isArray(parsed.skus) || !Array.isArray(parsed.suppliers)) return false;
+  for (var i = 0; i < parsed.skus.length; i++) {
+    var s = parsed.skus[i];
+    if (!s || typeof s.id !== 'string' || typeof s.sku !== 'string' || !s.sku ||
+        typeof s.name !== 'string' || typeof s.material !== 'string' ||
+        typeof s.category !== 'string' || typeof s.supplier !== 'string') return false;
+    if (!isFiniteNumber(s.onHand) || !isFiniteNumber(s.reorderPoint) ||
+        !isFiniteNumber(s.unitCost) || !isFiniteNumber(s.leadTimeDays)) return false;
+    if (!Array.isArray(s.demand) || s.demand.length !== 12) return false;
+    for (var j = 0; j < 12; j++) {
+      if (!isFiniteNumber(s.demand[j]) || s.demand[j] < 0) return false;
+    }
+  }
+  for (var k = 0; k < parsed.suppliers.length; k++) {
+    var p = parsed.suppliers[k];
+    if (!p || typeof p.id !== 'string' || typeof p.name !== 'string' || !p.name) return false;
+    if (!isFiniteNumber(p.leadTimeDays)) return false;
+  }
+  return true;
+}
+
 function importJsonFile(file) {
   var reader = new FileReader();
   reader.onload = function () {
     try {
       var parsed = JSON.parse(reader.result);
-      if (!parsed || !Array.isArray(parsed.skus) || !Array.isArray(parsed.suppliers)) {
+      if (!validImport(parsed)) {
         throw new Error('bad shape');
       }
-      parsed.skus.forEach(function (s) {
-        if (!s.id || !s.sku || !Array.isArray(s.demand) || s.demand.length !== 12) throw new Error('bad sku');
-      });
       db = parsed;
       state.forecastSkuId = db.skus.length ? db.skus[0].id : null;
       saveDb(db);

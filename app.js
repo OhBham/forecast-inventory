@@ -260,8 +260,8 @@ function renderDashboard() {
   });
   stockouts.slice(0, 5).forEach(function (x) {
     if (stockStatus(x.sku) === 'ok') {
-      items.push('<li><span class="sev low">Stockout in ' + x.info.days + ' days:</span> ' + esc(x.sku) +
-        ' — ' + esc(x.name) + ' (on hand ' + x.sku.onHand + ' at recent demand)</li>');
+      items.push('<li><span class="sev low">Stockout in ' + x.info.days + ' days:</span> ' + esc(x.sku.sku) +
+        ' — ' + esc(x.sku.name) + ' (on hand ' + x.sku.onHand + ' at recent demand)</li>');
     }
   });
   $('attentionList').innerHTML = items.length ? items.join('') : '<li>Nothing needs attention right now.</li>';

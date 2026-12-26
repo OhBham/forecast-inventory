@@ -1,0 +1,182 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>ShopStock — Demand Forecasting &amp; Inventory for a Small Fab Shop</title>
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<div class="app">
+  <aside class="sidebar">
+    <div class="brand">
+      <span class="brand-mark">&#9638;</span>
+      <div>
+        <strong>ShopStock</strong>
+        <small>Fab inventory &amp; forecasting</small>
+      </div>
+    </div>
+    <nav class="nav">
+      <button class="nav-btn active" data-view="dashboard">Dashboard</button>
+      <button class="nav-btn" data-view="inventory">Inventory</button>
+      <button class="nav-btn" data-view="forecast">Forecasting</button>
+      <button class="nav-btn" data-view="reorders">Reorder Suggestions <span class="badge" id="reorderBadge"></span></button>
+      <button class="nav-btn" data-view="suppliers">Suppliers</button>
+    </nav>
+    <div class="side-foot">
+      <p>Demo data lives in your browser (localStorage). Nothing is sent anywhere. Use Export / Import to move data between machines.</p>
+    </div>
+  </aside>
+
+  <main class="main">
+    <header class="topbar">
+      <h1 id="viewTitle">Dashboard</h1>
+      <div class="top-actions">
+        <button id="exportCsvBtn" type="button">Export inventory CSV</button>
+        <button id="exportJsonBtn" type="button">Export JSON</button>
+        <button id="importJsonBtn" type="button">Import JSON</button>
+        <input type="file" id="importFile" accept=".json,application/json" hidden>
+        <button id="resetBtn" type="button" class="danger">Reset demo data</button>
+      </div>
+    </header>
+
+    <!-- DASHBOARD -->
+    <section id="view-dashboard" class="view active">
+      <div class="stats">
+        <div class="stat"><span class="stat-label">Total SKUs</span><span class="stat-value" id="statSkus">–</span></div>
+        <div class="stat"><span class="stat-label">Inventory value</span><span class="stat-value" id="statValue">–</span></div>
+        <div class="stat warn"><span class="stat-label">At / below reorder point</span><span class="stat-value" id="statLow">–</span></div>
+        <div class="stat danger-stat"><span class="stat-label">Projected stockout ≤ 30 days</span><span class="stat-value" id="statStockout">–</span></div>
+      </div>
+      <div class="grid-2">
+        <div class="card">
+          <h2>Top movers — last 3 months</h2>
+          <table class="table" id="topMoversTable">
+            <thead><tr><th>SKU</th><th>Item</th><th class="num">Sold / mo</th><th class="num">On hand</th></tr></thead>
+            <tbody></tbody>
+          </table>
+        </div>
+        <div class="card">
+          <h2>Needs attention</h2>
+          <ul class="attention" id="attentionList"></ul>
+        </div>
+      </div>
+      <div class="card">
+        <h2>Inventory value by material</h2>
+        <canvas id="valueChart" height="220"></canvas>
+      </div>
+    </section>
+
+    <!-- INVENTORY -->
+    <section id="view-inventory" class="view">
+      <div class="toolbar">
+        <input type="search" id="searchInput" placeholder="Search SKU or name…" aria-label="Search inventory">
+        <select id="materialFilter" aria-label="Filter by material"></select>
+        <select id="categoryFilter" aria-label="Filter by category"></select>
+        <select id="statusFilter" aria-label="Filter by stock status">
+          <option value="all">All stock levels</option>
+          <option value="ok">In stock</option>
+          <option value="low">Low (at / below reorder point)</option>
+          <option value="out">Out of stock</option>
+        </select>
+        <button id="addSkuBtn" type="button" class="primary">+ Add SKU</button>
+      </div>
+      <div class="card table-wrap">
+        <table class="table sortable" id="inventoryTable">
+          <thead>
+            <tr>
+              <th data-sort="sku">SKU</th>
+              <th data-sort="name">Item</th>
+              <th data-sort="material">Material</th>
+              <th data-sort="category">Category</th>
+              <th data-sort="onHand" class="num">On hand</th>
+              <th data-sort="reorderPoint" class="num">Reorder pt</th>
+              <th data-sort="unitCost" class="num">Unit cost</th>
+              <th data-sort="value" class="num">Value</th>
+              <th data-sort="status">Status</th>
+              <th>Actions</th>
+            </tr>
+          </thead>
+          <tbody id="inventoryBody"></tbody>
+        </table>
+        <p class="hint">Click a row to open its forecast. Click a column header to sort.</p>
+      </div>
+    </section>
+
+    <!-- FORECASTING -->
+    <section id="view-forecast" class="view">
+      <div class="toolbar">
+        <label for="forecastSku">Item</label>
+        <select id="forecastSku"></select>
+        <fieldset class="method-picker">
+          <legend>Method</legend>
+          <label><input type="radio" name="method" value="ma" checked> 3-mo moving average</label>
+          <label><input type="radio" name="method" value="es"> Exponential smoothing</label>
+          <label><input type="radio" name="method" value="trend"> Linear trend</label>
+        </fieldset>
+        <label for="alphaRange" id="alphaLabel">Alpha: <span id="alphaVal">0.30</span></label>
+        <input type="range" id="alphaRange" min="0.1" max="0.9" step="0.05" value="0.3">
+      </div>
+      <div class="card">
+        <h2 id="forecastTitle">Demand history &amp; forecast</h2>
+        <canvas id="forecastChart" height="280"></canvas>
+        <p class="hint">Blue bars: actual monthly demand (last 12 months). Amber bars: forecast for the next 3 months.</p>
+      </div>
+      <div class="grid-2">
+        <div class="card">
+          <h2>Next 3 months</h2>
+          <table class="table" id="forecastTable">
+            <thead><tr><th>Month</th><th class="num">Forecast demand</th></tr></thead>
+            <tbody></tbody>
+            <tfoot><tr><th>Total</th><th class="num" id="forecastTotal"></th></tr></tfoot>
+          </table>
+        </div>
+        <div class="card">
+          <h2>Reorder recommendation</h2>
+          <dl class="kv" id="reorderBox"></dl>
+        </div>
+      </div>
+    </section>
+
+    <!-- REORDERS -->
+    <section id="view-reorders" class="view">
+      <div class="toolbar">
+        <p class="grow" id="reorderSummary"></p>
+        <button id="exportReordersBtn" type="button" class="primary">Export reorder list (CSV)</button>
+      </div>
+      <div class="card table-wrap">
+        <table class="table" id="reorderTable">
+          <thead>
+            <tr><th>SKU</th><th>Item</th><th class="num">On hand</th><th class="num">Reorder pt</th><th class="num">Suggested order</th><th class="num">Est. cost</th><th>Supplier</th><th class="num">Lead time</th></tr>
+          </thead>
+          <tbody id="reorderBody"></tbody>
+        </table>
+        <p class="hint" id="reorderEmpty" hidden>Nothing at or below its reorder point. Good shape.</p>
+      </div>
+    </section>
+
+    <!-- SUPPLIERS -->
+    <section id="view-suppliers" class="view">
+      <div class="toolbar">
+        <p class="grow">Who you buy from, and how long they take. Edit any field to keep lead times honest.</p>
+        <button id="addSupplierBtn" type="button" class="primary">+ Add supplier</button>
+      </div>
+      <div class="card table-wrap">
+        <table class="table" id="supplierTable">
+          <thead>
+            <tr><th>Supplier</th><th>Location</th><th>Contact</th><th>Phone</th><th>Email</th><th class="num">Lead time</th><th>Materials / services</th><th>Actions</th></tr>
+          </thead>
+          <tbody id="supplierBody"></tbody>
+        </table>
+      </div>
+    </section>
+  </main>
+</div>
+
+<div id="modalBackdrop" class="modal-backdrop hidden">
+  <div class="modal" id="modalBox" role="dialog" aria-modal="true"></div>
+</div>
+
+<script src="app.js"></script>
+</body>
+</html>
